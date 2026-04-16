@@ -1,0 +1,121 @@
+---
+- name: Install Enterprise Service + Monitoring Tool + MOTD
+  hosts: server_ubu_cent
+  become: yes
+  vars_files:
+    - config.yaml
+
+
+  tasks:
+
+
+    # 1. INSTALL APACHE (UBUNTU + CENTOS)
+
+
+    - name: Install Apache on Ubuntu
+      apt:
+        name: apache2
+        state: present
+        update_cache: yes
+      when: ansible_os_family == "Debian"
+
+
+    - name: Install Apache on CentOS
+      yum:
+        name: httpd
+        state: present
+      when: ansible_os_family == "RedHat"
+
+
+    - name: Start Apache (Ubuntu)
+      service:
+        name: apache2
+        state: started
+        enabled: yes
+      when: ansible_os_family == "Debian"
+
+
+    - name: Start Apache (CentOS)
+      service:
+        name: httpd
+        state: started
+        enabled: yes
+      when: ansible_os_family == "RedHat"
+
+
+    # 2. INSTALL NODE EXPORTER (MONITORING TOOL)
+
+
+    - name: Create node exporter user
+      user:
+        name: node_exporter
+        shell: /bin/false
+        system: yes
+
+
+    - name: Download Node Exporter
+      get_url:
+        url: https://github.com/prometheus/node_exporter/releases/download/v1.9.0/node_exporter-1.9.0.linux-amd64.tar.gz
+        dest: /tmp/node_exporter.tar.gz
+
+
+    - name: Extract Node Exporter
+      unarchive:
+        src: /tmp/node_exporter.tar.gz
+        dest: /opt/
+        remote_src: yes
+
+
+    - name: Find extracted Node Exporter directory
+      find:
+        paths: /opt/
+        patterns: "node_exporter-*"
+        recurse: yes
+      register: node_exporter_dirs
+
+
+    - name: Move binary
+      copy:
+        src: "{{ item.path }}/node_exporter"
+        dest: /usr/local/bin/node_exporter
+        mode: '0755'
+      with_items: "{{ node_exporter_dirs.files }}"
+      when: node_exporter_dirs.matched > 0
+
+
+    - name: Create node_exporter systemd service
+      copy:
+        dest: /etc/systemd/system/node_exporter.service
+        content: |
+          [Unit]
+          Description=Node Exporter
+          After=network.target
+
+
+          [Service]
+          User=node_exporter
+          ExecStart=/usr/local/bin/node_exporter
+
+
+          [Install]
+          WantedBy=multi-user.target
+
+
+    - name: Start and enable node_exporter service
+      systemd:
+        name: node_exporter
+        state: started
+        enabled: yes
+        daemon_reload: yes
+
+
+    # 3. MOTD CONFIGURATION
+
+
+    - name: Set MOTD message
+      copy:
+        dest: /etc/motd
+        content: "{{ motd_message }}"
+
+
+
